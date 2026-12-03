@@ -1,5 +1,6 @@
 use pebble::interpreter::Interpreter;
-use pebble::{lexer, parser};
+use pebble::vm::Vm;
+use pebble::{compiler, lexer, parser};
 use std::cell::RefCell;
 use std::env;
 use std::fs;
@@ -9,17 +10,26 @@ use std::rc::Rc;
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-    match args.len() {
-        1 => repl(),
-        2 => run_file(&args[1]),
+    let mut use_vm = false;
+    let mut positional: Vec<&String> = Vec::new();
+    for arg in &args[1..] {
+        if arg == "--vm" {
+            use_vm = true;
+        } else {
+            positional.push(arg);
+        }
+    }
+    match positional.len() {
+        0 => repl(use_vm),
+        1 => run_file(positional[0], use_vm),
         _ => {
-            eprintln!("usage: pebble [script.pbl]");
+            eprintln!("usage: pebble [--vm] [script.pbl]");
             process::exit(64);
         }
     }
 }
 
-fn run_file(path: &str) {
+fn run_file(path: &str, use_vm: bool) {
     let source = match fs::read_to_string(path) {
         Ok(s) => s,
         Err(e) => {
@@ -28,20 +38,29 @@ fn run_file(path: &str) {
         }
     };
     let stdout: Rc<RefCell<dyn Write>> = Rc::new(RefCell::new(io::stdout()));
-    if let Err(e) = pebble::run_source(&source, stdout) {
+    let result = if use_vm {
+        pebble::run_source_vm(&source, stdout)
+    } else {
+        pebble::run_source(&source, stdout)
+    };
+    if let Err(e) = result {
         eprintln!("pebble: {e}");
         process::exit(70);
     }
 }
 
-fn repl() {
+fn repl(use_vm: bool) {
     println!("pebble 0.1.0 -- a small stone of a language");
     println!("type expressions or statements; an empty line with unbalanced braces keeps reading");
+    if use_vm {
+        println!("(running on the bytecode VM)");
+    }
     println!("ctrl-d to exit");
 
     let stdin = io::stdin();
     let stdout: Rc<RefCell<dyn Write>> = Rc::new(RefCell::new(io::stdout()));
     let mut interpreter = Interpreter::new(Rc::clone(&stdout));
+    let mut vm = Vm::new(Rc::clone(&stdout));
 
     loop {
         let mut buffer = String::new();
@@ -79,7 +98,12 @@ fn repl() {
             continue;
         }
 
-        match eval_line(&buffer, &mut interpreter) {
+        let result = if use_vm {
+            eval_line_vm(&buffer, &mut vm)
+        } else {
+            eval_line(&buffer, &mut interpreter)
+        };
+        match result {
             Ok(()) => {}
             Err(e) => println!("error: {e}"),
         }
@@ -105,4 +129,11 @@ fn eval_line(source: &str, interpreter: &mut Interpreter) -> Result<(), String> 
     let tokens = lexer::Lexer::new(source).tokenize()?;
     let program = parser::Parser::new(tokens).parse_program()?;
     interpreter.run(&program)
+}
+
+fn eval_line_vm(source: &str, vm: &mut Vm) -> Result<(), String> {
+    let tokens = lexer::Lexer::new(source).tokenize()?;
+    let program = parser::Parser::new(tokens).parse_program()?;
+    let proto = compiler::compile(&program)?;
+    vm.run(proto)
 }

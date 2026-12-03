@@ -1,5 +1,7 @@
 use crate::ast::Stmt;
+use crate::chunk::Chunk;
 use crate::environment::Env;
+use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
 
@@ -13,6 +15,21 @@ pub struct Function {
     pub closure: Env,
 }
 
+/// A compiled function template: produced once by the VM's compiler, shared
+/// (via `Rc`) by every closure made from the same `fn` expression.
+pub struct FunctionProto {
+    pub name: Option<String>,
+    pub arity: usize,
+    pub chunk: Chunk,
+}
+
+/// A runtime closure: a `FunctionProto` plus the upvalues it captured at the
+/// moment it was created.
+pub struct Closure {
+    pub proto: Rc<FunctionProto>,
+    pub upvalues: Vec<Rc<RefCell<Value>>>,
+}
+
 #[derive(Clone)]
 pub enum Value {
     Number(f64),
@@ -21,6 +38,14 @@ pub enum Value {
     Nil,
     Function(Rc<Function>),
     Builtin(&'static str, BuiltinFn),
+    /// VM runtime closure.
+    Closure(Rc<Closure>),
+    /// VM compile-time function template; lives only in a chunk's constant
+    /// pool until `OpCode::Closure` turns it into a `Value::Closure`.
+    Proto(Rc<FunctionProto>),
+    /// VM-internal: a boxed local captured by a nested closure. Never
+    /// produced or consumed by anything but the compiler's own opcodes.
+    Cell(Rc<RefCell<Value>>),
 }
 
 impl Value {
@@ -36,6 +61,9 @@ impl Value {
             Value::Nil => "nil",
             Value::Function(_) => "function",
             Value::Builtin(..) => "builtin",
+            Value::Closure(_) => "function",
+            Value::Proto(_) => "proto",
+            Value::Cell(c) => c.borrow().type_name(),
         }
     }
 }
@@ -58,6 +86,12 @@ impl fmt::Display for Value {
                 None => write!(f, "<fn anonymous>"),
             },
             Value::Builtin(name, _) => write!(f, "<builtin {name}>"),
+            Value::Closure(closure) => match &closure.proto.name {
+                Some(name) => write!(f, "<fn {name}>"),
+                None => write!(f, "<fn anonymous>"),
+            },
+            Value::Proto(_) => write!(f, "<proto>"),
+            Value::Cell(c) => write!(f, "{}", c.borrow()),
         }
     }
 }

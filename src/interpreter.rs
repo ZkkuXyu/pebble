@@ -102,13 +102,7 @@ impl Interpreter {
             }
             Expr::Unary(op, rhs, line) => {
                 let v = self.eval(rhs, env)?;
-                match (op, &v) {
-                    (UnOp::Neg, Value::Number(n)) => Ok(Value::Number(-n)),
-                    (UnOp::Neg, other) => {
-                        Err(format!("line {line}: cannot negate {}", other.type_name()))
-                    }
-                    (UnOp::Not, _) => Ok(Value::Bool(!v.truthy())),
-                }
+                eval_unary(*op, v, *line)
             }
             Expr::Logical(lhs, op, rhs) => {
                 let l = self.eval(lhs, env)?;
@@ -179,7 +173,15 @@ impl Interpreter {
     }
 }
 
-fn eval_binary(op: BinOp, l: Value, r: Value, line: usize) -> Result<Value, String> {
+pub(crate) fn eval_unary(op: UnOp, v: Value, line: usize) -> Result<Value, String> {
+    match (op, &v) {
+        (UnOp::Neg, Value::Number(n)) => Ok(Value::Number(-n)),
+        (UnOp::Neg, other) => Err(format!("line {line}: cannot negate {}", other.type_name())),
+        (UnOp::Not, _) => Ok(Value::Bool(!v.truthy())),
+    }
+}
+
+pub(crate) fn eval_binary(op: BinOp, l: Value, r: Value, line: usize) -> Result<Value, String> {
     use Value::*;
     match op {
         BinOp::Add => match (&l, &r) {

@@ -1,7 +1,7 @@
 # pebble
 
-A tiny scripting language with a tree-walking interpreter and a REPL, written
-in Rust.
+A tiny scripting language with two execution backends — a tree-walking
+interpreter and a bytecode VM — and a REPL, written in Rust.
 
 ## Why this exists
 
@@ -12,16 +12,27 @@ contained system where you control every rule, from how a number is written
 down to how a closure captures its environment.
 
 pebble isn't trying to be fast, general-purpose, or novel. It's a complete,
-working example of the four pieces every language is made of, kept small
-enough to read start to finish in one sitting:
+working example of the pieces every language is made of, kept small enough
+to read start to finish in one sitting — including both the easy way to run
+it and the fast way:
 
 1. **Lexer** (`src/lexer.rs`) — turns source text into tokens.
 2. **Parser** (`src/parser.rs`) — turns tokens into an AST (`src/ast.rs`),
    via recursive descent with the usual precedence climbing for expressions.
 3. **Interpreter** (`src/interpreter.rs`) — walks the AST directly and
-   evaluates it, no bytecode or VM.
-4. **Environment** (`src/environment.rs`) — a chain of scopes that makes
-   variables, shadowing, and closures work.
+   evaluates it. Variables go through a chain of scopes
+   (`src/environment.rs`) that makes shadowing and closures work.
+4. **Compiler** (`src/compiler.rs`) — an alternative to the interpreter:
+   compiles the same AST into bytecode (`src/chunk.rs`), resolving every
+   variable reference at compile time into a local stack slot, a captured
+   upvalue, or a global name.
+5. **VM** (`src/vm.rs`) — a stack-based virtual machine that executes that
+   bytecode. Pass `--vm` to use it instead of the tree-walker (see Usage).
+
+The two backends are kept deliberately side by side, not because pebble
+needs to be fast, but because the jump from "walk the tree" to "compile to
+bytecode and run that" is the next thing worth seeing once the first one
+works — `examples/bench.rs` shows the difference on a recursive benchmark.
 
 ## A taste of it
 
@@ -69,12 +80,20 @@ from a weekend language into a real one. The scope is the point.
 ## Usage
 
 ```
-cargo run                 # REPL — state persists across lines
-cargo run -- script.pbl   # run a file
+cargo run                       # REPL on the tree-walking interpreter
+cargo run -- script.pbl         # run a file on the tree-walking interpreter
+cargo run -- --vm script.pbl    # run a file on the bytecode VM
+cargo run -- --vm               # REPL on the bytecode VM
 ```
 
 The REPL tracks brace depth, so a multi-line `fn`/`if`/`while` block typed
-interactively keeps reading (`..`) until it's balanced.
+interactively keeps reading (`..`) until it's balanced. Both backends
+support the same language and produce the same output — `--vm` only changes
+how the script is executed, not what it does.
+
+```
+cargo run --release --example bench   # fib(28): tree-walker vs. VM, timed
+```
 
 ## Tests
 
@@ -86,3 +105,6 @@ Integration tests live in `tests/lang.rs` and exercise the language through
 `run_and_capture`, which runs source against an in-memory buffer and checks
 what got printed (or what error came back) — closer to testing the language
 as a user would hit it than unit-testing the parser in isolation.
+`tests/vm.rs` runs the same kind of cases through `run_and_capture_vm`
+instead, so the two backends are proven to agree, including the trickier
+closure/upvalue cases (shared mutable captures, multi-level nesting).
