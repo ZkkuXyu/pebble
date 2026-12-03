@@ -1,0 +1,25 @@
+# a small pebble program: fibonacci and a closure-based counter
+
+let fib = fn(n) {
+    if (n < 2) {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+
+let i = 0
+while (i < 10) {
+    print(fib(i))
+    i = i + 1
+}
+
+let make_counter = fn() {
+    let count = 0
+    return fn() {
+        count = count + 1
+        return count
+    }
+}
+
+let counter = make_counter()
+print("counter: " + str(counter()) + ", " + str(counter()) + ", " + str(counter()))
