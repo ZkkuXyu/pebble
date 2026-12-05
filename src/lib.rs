@@ -41,6 +41,41 @@ pub fn run_source_vm(source: &str, out: Rc<RefCell<dyn Write>>) -> Result<(), St
     vm.run(proto)
 }
 
+/// An embedded pebble script: parsed and run once (so its top-level `fn`
+/// and `let` definitions land in globals), then callable repeatedly by
+/// name without re-parsing. This is pebble's actual reason to exist outside
+/// the REPL — a host program hands it small decision functions and gets
+/// `Value`s back, e.g. a game calling a monster's `decide(dx, dy, hp)`
+/// once per turn.
+pub struct Script {
+    interpreter: Interpreter,
+}
+
+impl Script {
+    /// Parses and runs `source` against a discarded output sink (scripts
+    /// embedded this way are pure functions; `print` still works but has
+    /// nowhere useful to go) and returns the loaded script ready to call.
+    pub fn load(source: &str) -> Result<Self, String> {
+        let sink: Rc<RefCell<dyn Write>> = Rc::new(RefCell::new(std::io::sink()));
+        Self::load_with_output(source, sink)
+    }
+
+    /// Same as `load`, but lets the host capture anything the script
+    /// `print`s (e.g. into a buffer for debugging).
+    pub fn load_with_output(source: &str, out: Rc<RefCell<dyn Write>>) -> Result<Self, String> {
+        let tokens = lexer::Lexer::new(source).tokenize()?;
+        let program = parser::Parser::new(tokens).parse_program()?;
+        let mut interpreter = Interpreter::new(out);
+        interpreter.run(&program)?;
+        Ok(Script { interpreter })
+    }
+
+    /// Calls a top-level function the script defined, by name.
+    pub fn call(&mut self, name: &str, args: Vec<value::Value>) -> Result<value::Value, String> {
+        self.interpreter.call_global(name, args)
+    }
+}
+
 /// VM counterpart to `run_and_capture`.
 pub fn run_and_capture_vm(source: &str) -> Result<String, String> {
     let buf: Rc<RefCell<Vec<u8>>> = Rc::new(RefCell::new(Vec::new()));

@@ -108,3 +108,33 @@ as a user would hit it than unit-testing the parser in isolation.
 `tests/vm.rs` runs the same kind of cases through `run_and_capture_vm`
 instead, so the two backends are proven to agree, including the trickier
 closure/upvalue cases (shared mutable captures, multi-level nesting).
+`tests/embed.rs` tests the embedding API below instead of the CLI/REPL path.
+
+## Embedding
+
+The REPL and `cargo run -- script.pbl` are one way to use pebble; the other
+is as a library, letting a host program hand it small decision functions
+and get `Value`s back. That's `pebble::Script`:
+
+```rust
+use pebble::Script;
+use pebble::value::Value;
+
+let mut script = Script::load("
+    let decide = fn(dist) {
+        if (dist < 2) { return \"attack\" }
+        return \"advance\"
+    }
+")?;
+
+let action = script.call("decide", vec![Value::Number(1.0)])?;
+println!("{action}"); // attack
+```
+
+`Script::load` parses and runs the source once, so top-level `let`/`fn`
+bindings land in globals; `call` then looks up a name and invokes it with
+fresh arguments, as many times as the host wants, without re-parsing. State
+a script defines (like a counter in a closure) persists across calls on the
+same `Script`. See [`roguelike`](../roguelike)'s `scripted_ai.py` (via the
+[`pebble-py`](../pebble-py) PyO3 bindings) for a real use: each monster
+species' AI is a pebble script instead of hardcoded game logic.

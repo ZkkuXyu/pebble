@@ -29,6 +29,17 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Looks up a top-level name (typically a `fn` defined by a script
+    /// that's already been `run`) and calls it with `args`. This is the
+    /// embedding entry point: a host runs a script once to let it define
+    /// its functions, then calls into those functions repeatedly without
+    /// re-parsing the source each time.
+    pub fn call_global(&mut self, name: &str, args: Vec<Value>) -> Result<Value, String> {
+        let callee = environment::get(&self.globals, name)
+            .map_err(|e| format!("cannot call '{name}': {e}"))?;
+        self.call(callee, args, 0)
+    }
+
     fn exec_block(&mut self, stmts: &[Stmt], env: &Env) -> Result<Flow, String> {
         for stmt in stmts {
             match self.exec_stmt(stmt, env)? {
